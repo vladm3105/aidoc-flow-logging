@@ -133,12 +133,12 @@ REVIEW_CMD=bash "$CI_ROOT/.ci/bin/review-llm"
 REVIEW_MODEL=tier-frontier
 REVIEW_RUBRIC=.ci-review/rubric.md
 REVIEW_MAX_ROUNDS=3
-REVIEW_MAX_DIFF_BYTES=300000
+REVIEW_MAX_DIFF_BYTES=120000
 # Vendored canon copies reviewed in their own repositories, left out of the review prompt.
 # Allowed values only: .agents/** .unified-test-suite/** .github/actions/** (space-separated).
 # Read from the merge-base only, so a change cannot exclude itself; the adoption change (base has
 # no .ci-config) uses its own value. Anything else is refused. Recorded in the review state.
-REVIEW_EXCLUDE=
+REVIEW_EXCLUDE=.agents/** .unified-test-suite/**
 REVIEW_TIMEOUT=900
 # Environment variables passed to the reviewer (everything else is dropped).
 REVIEW_ENV=LLM_URL LLM_API_KEY
