@@ -27,7 +27,7 @@ PROMOTION_REMOTE=gitea
 # The promotion PR still needs every required check; main and releases stay human (PLAN-007).
 PROMOTION_AUTONOMOUS="staging main"
 # Issue tracker forge: github|gitea. Default: GitHub in split mode, otherwise the active forge (G1).
-ISSUE_FORGE=paperclip
+ISSUE_FORGE=
 # Split forge mirror identity (PLAN-007 G4/G9): the GitHub App id that alone may push the GitHub copy of
 # dev (the key file comes from the environment, MIRROR_APP_KEY_FILE), and the Gitea account that alone
 # may push the Gitea copies of the promotion branches (task mirror --pull).
@@ -187,6 +187,8 @@ CHECK_STALE_H=2
 # REVIEW_ALLOW_UNREDACTED (default 0): 1 = `task review` may prompt the reviewer
 #   with the raw diff when secret redaction is unavailable; the bypass is recorded
 #   in review state (`unredacted: true`) and surfaced by `review --verify`.
+
+# Gitea-primary promotion check & Ed25519 verify attestation (matches canon).
 PROMOTION_GITEA_REQUIRED_CHECKS=verify
 VERIFY_ATTESTATION_PUBKEY=414cd0c67831de93611171d5fa38a8dc6f503775ee93c9dc0378103aba04de6b
 VERIFY_ATTESTATION_KEY_ID=aiops-gitea-verify-v1
