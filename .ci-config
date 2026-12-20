@@ -33,6 +33,7 @@ ISSUE_FORGE=
 # may push the Gitea copies of the promotion branches (task mirror --pull).
 MIRROR_APP_ID=
 MIRROR_GITEA_USER=
+MIRROR_REFS=
 # Server checks (GitHub Actions job names / status contexts) required green before promotion.
 PROMOTION_REQUIRED_CHECKS=verify-source
 # PROMOTION_MODE=pr: approvals required on promotion PRs.
@@ -58,7 +59,6 @@ MIRROR_REMOTE=github
 # Branches to replicate (space-separated). Empty = BASE_BRANCH + PROMOTION_BRANCHES.
 # v* tags always replicate alongside. The mirror never force-pushes: a diverged
 # replica refuses loudly until fixed by hand.
-MIRROR_REFS=
 # Inbox `mirror-lag` threshold: minutes since the last successful sync.
 MIRROR_LAG_MIN=60
 
