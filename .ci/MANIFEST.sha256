@@ -25,6 +25,7 @@ d49c1539db0d422c06f4c943338d6b21bb5f67150bf5cb38e5a454f0b20c9cd0  ./bin/self-rev
 388cb1b6e9c479128525e92b2ff722977b0b520fef0665f5d5a8aacd50e94ebd  ./bin/sync
 8ba12d09a668c6f99b609ba34a93f00f1433b1905786dd6495ea4af1327ff7bc  ./bin/universal
 5e1da24ac4376322f08353a3f589a3fac3fab2ec327e0e82b571687d9e19be9b  ./bin/update
+4bd1d1bea546115730c2695cc2fd0fe49a411f63ff02ba46aa5dd91274f649b1  ./bin/verify-gitea-attestation
 8d49d33801c7afb19be32fd65817fedc367d32c86d93af1a2c3c883e2eef35ba  ./bin/verify-reuse
 4118ecaec4b5318854cf437c9c0e03a7e2df344c41f45d69efd09d6ab4cb025d  ./review/prompt.md
 4a4e486d5a3b0a4905ce485e4f46251a05511fbe97f818ce52c14380276cabaf  ./review/verdict.schema.json
