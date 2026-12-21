@@ -20,9 +20,9 @@ PROMOTION_MODE=pr
 # Gitea (local CI, ship, review, sync) and PROMOTION_BRANCHES live on GitHub, where promotion
 # PRs and `verify` run on self-hosted runners. Needs a `gitea` remote and PROMOTION_REMOTE;
 # `task mirror` pushes BASE_BRANCH from Gitea to GitHub (exact SHAs, never forced).
-PROMOTION_FORGE=github
+PROMOTION_FORGE=
 # Remote carrying the promotion branches in split mode.
-PROMOTION_REMOTE=github
+PROMOTION_REMOTE=gitea
 # Promotion targets agents may promote into on their own (task autopromote), e.g. staging.
 # The promotion PR still needs every required check; main and releases stay human (PLAN-007).
 PROMOTION_AUTONOMOUS="staging main"
@@ -33,8 +33,9 @@ ISSUE_FORGE=
 # may push the Gitea copies of the promotion branches (task mirror --pull).
 MIRROR_APP_ID=
 MIRROR_GITEA_USER=
+MIRROR_REFS=
 # Server checks (GitHub Actions job names / status contexts) required green before promotion.
-PROMOTION_REQUIRED_CHECKS=verify
+PROMOTION_REQUIRED_CHECKS=verify-source
 # PROMOTION_MODE=pr: approvals required on promotion PRs.
 PROMOTION_APPROVALS=0
 # Require the branch-promotion workflow job on promotion branches (task rulesets).
@@ -58,7 +59,6 @@ MIRROR_REMOTE=github
 # Branches to replicate (space-separated). Empty = BASE_BRANCH + PROMOTION_BRANCHES.
 # v* tags always replicate alongside. The mirror never force-pushes: a diverged
 # replica refuses loudly until fixed by hand.
-MIRROR_REFS=
 # Inbox `mirror-lag` threshold: minutes since the last successful sync.
 MIRROR_LAG_MIN=60
 
@@ -133,12 +133,12 @@ REVIEW_CMD=bash "$CI_ROOT/.ci/bin/review-llm"
 REVIEW_MODEL=tier-frontier
 REVIEW_RUBRIC=.ci-review/rubric.md
 REVIEW_MAX_ROUNDS=3
-REVIEW_MAX_DIFF_BYTES=300000
+REVIEW_MAX_DIFF_BYTES=120000
 # Vendored canon copies reviewed in their own repositories, left out of the review prompt.
 # Allowed values only: .agents/** .unified-test-suite/** .github/actions/** (space-separated).
 # Read from the merge-base only, so a change cannot exclude itself; the adoption change (base has
 # no .ci-config) uses its own value. Anything else is refused. Recorded in the review state.
-REVIEW_EXCLUDE=
+REVIEW_EXCLUDE=.agents/** .unified-test-suite/**
 REVIEW_TIMEOUT=900
 # Environment variables passed to the reviewer (everything else is dropped).
 REVIEW_ENV=LLM_URL LLM_API_KEY
@@ -187,3 +187,8 @@ CHECK_STALE_H=2
 # REVIEW_ALLOW_UNREDACTED (default 0): 1 = `task review` may prompt the reviewer
 #   with the raw diff when secret redaction is unavailable; the bypass is recorded
 #   in review state (`unredacted: true`) and surfaced by `review --verify`.
+
+# Gitea-primary promotion check & Ed25519 verify attestation (matches canon).
+PROMOTION_GITEA_REQUIRED_CHECKS=verify
+VERIFY_ATTESTATION_PUBKEY=414cd0c67831de93611171d5fa38a8dc6f503775ee93c9dc0378103aba04de6b
+VERIFY_ATTESTATION_KEY_ID=aiops-gitea-verify-v1
