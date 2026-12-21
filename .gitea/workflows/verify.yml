@@ -147,6 +147,7 @@ jobs:
           REUSED_SHA: ${{ steps.reuse.outputs.reused_sha }}
           VERIFY_ATTESTATION_PRIVATE_KEY: ${{ secrets.VERIFY_ATTESTATION_PRIVATE_KEY }}
           ATTEST_KEY_ID: ${{ vars.VERIFY_ATTESTATION_KEY_ID }}
+          ATTEST_PUBKEY: ${{ vars.VERIFY_ATTESTATION_PUBKEY }}
         run: |
           cfg=$(mktemp "${RUNNER_TEMP:-/tmp}/curl-auth.XXXXXX")
           trap 'rm -f "$cfg"' EXIT
@@ -157,40 +158,66 @@ jobs:
           PROMO_CFG=$(parse_cfg PROMOTION_BRANCHES)
           REVIEW_CFG=$(parse_cfg REVIEW); REVIEW_CFG="${REVIEW_CFG:-off}"
           CFG_KEY_ID=$(parse_cfg VERIFY_ATTESTATION_KEY_ID)
-          TREE_SHA="$(git rev-parse "${FALLBACK_SHA}^{tree}")"
-          git fetch origin +refs/notes/gitea-verify:refs/notes/gitea-verify 2>/dev/null || true
-          if git notes --ref=refs/notes/gitea-verify show "$FALLBACK_SHA" >/dev/null 2>&1; then
-            echo "verify: preserving existing Ed25519 attestation for ${FALLBACK_SHA:0:12}"
-          elif [ -z "${VERIFY_ATTESTATION_PRIVATE_KEY:-}" ]; then
+          CFG_PUBKEY=$(parse_cfg VERIFY_ATTESTATION_PUBKEY)
+          if [ -z "${VERIFY_ATTESTATION_PRIVATE_KEY:-}" ]; then
             if [ -n "$PROMO_CFG" ] && [ "$REF_NAME" = "$BASE_CFG" ]; then
               echo "::error::VERIFY_ATTESTATION_PRIVATE_KEY secret is required on ${BASE_CFG} when PROMOTION_BRANCHES='${PROMO_CFG}'" >&2
               exit 1
             fi
             echo "::notice::VERIFY_ATTESTATION_PRIVATE_KEY not configured; skipping Ed25519 note emission"
+            exit 0
+          fi
+          TREE_SHA="$(git rev-parse "${FALLBACK_SHA}^{tree}")"
+          KEY_ID="${CFG_KEY_ID:-${ATTEST_KEY_ID:-aiops-gitea-verify-v1}}"
+          VERIFIER=".ci/bin/verify-gitea-attestation"
+          [ -x "$VERIFIER" ] || { echo "::error::Missing $VERIFIER" >&2; exit 1; }
+          PUB_HEX="${CFG_PUBKEY:-${ATTEST_PUBKEY:-}}"
+          if [ -z "$PUB_HEX" ]; then
+            PUB_HEX=$(node -e '
+              const crypto = require("node:crypto");
+              const hex = (process.env.VERIFY_ATTESTATION_PRIVATE_KEY || "").trim();
+              const k = crypto.createPrivateKey({
+                key: Buffer.concat([Buffer.from("302e020100300506032b657004220420","hex"), Buffer.from(hex,"hex")]),
+                format: "der", type: "pkcs8",
+              });
+              const spki = crypto.createPublicKey(k).export({ format: "der", type: "spki" });
+              process.stdout.write(spki.subarray(-32).toString("hex"));
+            ')
+          fi
+          EXEMPT_FLAG=()
+          if [ "$REVIEW_CFG" != "required" ]; then
+            EXEMPT_FLAG=(--allow-review-exempt)
+          fi
+          verify_note() {
+            local note_text="$1" commit_arg="$2"
+            printf '%s\n' "$note_text" | "$VERIFIER" --verify               --attestation -               --pubkey-hex "$PUB_HEX"               --key-id "$KEY_ID"               --repo "$REPO"               --commit-sha "$commit_arg"               --tree-sha "$TREE_SHA"               "${EXEMPT_FLAG[@]}" >/dev/null 2>&1
+          }
+          git fetch origin +refs/notes/gitea-verify:refs/notes/gitea-verify 2>/dev/null || true
+          existing_note=$(git notes --ref=refs/notes/gitea-verify show "$FALLBACK_SHA" 2>/dev/null || true)
+          if [ -n "$existing_note" ] && verify_note "$existing_note" "$FALLBACK_SHA"; then
+            echo "verify: preserving verified Ed25519 attestation for ${FALLBACK_SHA:0:12}"
           else
-            KEY_ID="${CFG_KEY_ID:-${ATTEST_KEY_ID:-aiops-gitea-verify-v1}}"
-            VERIFIER=".ci/bin/verify-gitea-attestation"
-            [ -x "$VERIFIER" ] || { echo "::error::Missing $VERIFIER" >&2; exit 1; }
+            [ -n "$existing_note" ] && echo "::warning::Replacing unverified/invalid note on ${FALLBACK_SHA:0:12}" >&2
             read_statuses() {
               local sha_arg="$1" out="" attempt
               for attempt in 1 2 3; do
-                if out=$(curl -fsS -m 30 --config "$cfg" "${SERVER}/api/v1/repos/${REPO}/commits/${sha_arg}/statuses?limit=50"); then
+                if out=$(curl -fsS -m 30 --config "$cfg" "${SERVER}/api/v1/repos/${REPO}/commits/${sha_arg}/status"); then
                   printf '%s' "$out"
                   return 0
                 fi
                 echo "::warning::read_statuses retry ${attempt}/3 for ${sha_arg}" >&2
                 sleep 2
               done
-              echo "::error::Failed reading Gitea commit statuses for ${sha_arg}" >&2
+              echo "::error::Failed reading Gitea commit status for ${sha_arg}" >&2
               return 1
             }
             extract_ctx() {
               local sjson="$1" ctx="$2"
               STATUSES_JSON="$sjson" CTX="$ctx" node -e '
-                const arr = JSON.parse(process.env.STATUSES_JSON || "[]");
-                const list = Array.isArray(arr) ? arr : (Array.isArray(arr.statuses) ? arr.statuses : []);
+                const arr = JSON.parse(process.env.STATUSES_JSON || "{}");
+                const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.statuses) ? arr.statuses : []);
                 list.sort((a, b) => (a.id || 0) - (b.id || 0));
-                const m = list.filter(x => x.context === process.env.CTX).pop();
+                const m = list.filter(x => x && x.context === process.env.CTX).pop();
                 process.stdout.write(m ? (m.status || m.state || "absent") : "absent");
               '
             }
@@ -198,9 +225,15 @@ jobs:
             REVIEW_STATE="absent"
             if [ "$REUSE_HIT" = "true" ] && [ -n "${REUSED_SHA:-}" ]; then
               reused_note=$(git notes --ref=refs/notes/gitea-verify show "$REUSED_SHA" 2>/dev/null || true)
-              if [ -n "$reused_note" ]; then
-                SIGNOFF_STATE=$(REUSED_NOTE="$reused_note" node -e 'const j=JSON.parse(process.env.REUSED_NOTE||"{}"); process.stdout.write((j.payload&&j.payload.signoff)||"absent");' 2>/dev/null || echo "absent")
-                REVIEW_STATE=$(REUSED_NOTE="$reused_note" node -e 'const j=JSON.parse(process.env.REUSED_NOTE||"{}"); process.stdout.write((j.payload&&j.payload.review)||"absent");' 2>/dev/null || echo "absent")
+              if [ -n "$reused_note" ] && verify_note "$reused_note" "$REUSED_SHA"; then
+                r_signoff=$(REUSED_NOTE="$reused_note" node -e 'const j=JSON.parse(process.env.REUSED_NOTE||"{}"); process.stdout.write((j.payload&&j.payload.signoff)||"absent");' 2>/dev/null || echo "absent")
+                r_review=$(REUSED_NOTE="$reused_note" node -e 'const j=JSON.parse(process.env.REUSED_NOTE||"{}"); process.stdout.write((j.payload&&j.payload.review)||"absent");' 2>/dev/null || echo "absent")
+                [ "$r_signoff" = "success" ] && SIGNOFF_STATE="success"
+                if [ "$r_review" = "success" ] || { [ "$REVIEW_CFG" != "required" ] && [ "$r_review" = "exempt" ]; }; then
+                  REVIEW_STATE="$r_review"
+                fi
+              elif [ -n "$reused_note" ]; then
+                echo "::warning::Ignoring unverified reused attestation note on ${REUSED_SHA:0:12}" >&2
               fi
             fi
             if [ "$SIGNOFF_STATE" = "absent" ] || { [ "$REVIEW_CFG" = "required" ] && [ "$REVIEW_STATE" = "absent" ]; }; then
@@ -219,19 +252,11 @@ jobs:
             if [ "$REVIEW_CFG" != "required" ] && [ "$REVIEW_STATE" = "absent" ]; then
               REVIEW_STATE="exempt"
             fi
-            ATT_JSON=$("$VERIFIER" --sign \
-              --private-key-env VERIFY_ATTESTATION_PRIVATE_KEY \
-              --key-id "$KEY_ID" \
-              --repo "$REPO" \
-              --commit-sha "$FALLBACK_SHA" \
-              --tree-sha "$TREE_SHA" \
-              --signoff "$SIGNOFF_STATE" \
-              --review "$REVIEW_STATE")
+            ATT_JSON=$("$VERIFIER" --sign               --private-key-env VERIFY_ATTESTATION_PRIVATE_KEY               --key-id "$KEY_ID"               --repo "$REPO"               --commit-sha "$FALLBACK_SHA"               --tree-sha "$TREE_SHA"               --signoff "$SIGNOFF_STATE"               --review "$REVIEW_STATE")
             pushed=0
             for attempt in 1 2 3 4 5; do
               git fetch origin +refs/notes/gitea-verify:refs/notes/gitea-verify 2>/dev/null || true
-              git -c user.name="gitea-actions" -c user.email="actions@aiops-flow.io" \
-                notes --ref=refs/notes/gitea-verify add -f -m "$ATT_JSON" "$FALLBACK_SHA"
+              git -c user.name="gitea-actions" -c user.email="actions@aiops-flow.io"                 notes --ref=refs/notes/gitea-verify add -f -m "$ATT_JSON" "$FALLBACK_SHA"
               if git push origin refs/notes/gitea-verify; then
                 pushed=1
                 break
